@@ -1,38 +1,36 @@
-.App {
-  text-align: center;
-}
-
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
-}
-
-.App-header {
-  background-color: #282c34;
+.signin {
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: #f1f5fb;
+  color: #193047;
 }
 
-.App-link {
-  color: #61dafb;
+.signin form {
+  width: min(100%, 400px);
+  padding: clamp(24px, 5vw, 40px);
+  box-sizing: border-box;
+  background: white;
+  border: 1px solid #dbe4f0;
+  border-radius: 16px;
+  box-shadow: 0 12px 32px #1630530c;
 }
 
-@keyframes App-logo-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+.signin h1 { margin: 0; font-size: 28px; }
+.signin p { line-height: 1.5; color: #52667c; margin: 8px 0 20px; }
+.signin .product { margin: 0 0 16px; color: #0959c9; font-size: 17px; font-weight: 700; }
+.signin label { display: block; margin-bottom: 18px; font-weight: 600; }
+.signin input, .signin button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #9aacbe;
+  font-size: 16px;
 }
+.signin input { margin-top: 6px; }
+.signin button { background: #0959c9; color: white; font-weight: 700; border: 0; cursor: pointer; }
+.signin button:disabled { opacity: .65; cursor: wait; }
+.signin [role="alert"] { color: #a62525; }

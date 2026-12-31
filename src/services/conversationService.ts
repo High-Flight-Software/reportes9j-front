@@ -1,96 +1,97 @@
-// src/services/conversationService.ts
-import axios from 'axios';
-
-// Soporta tanto Vite (import.meta.env) como Create React App (process.env)
-const API_URL = 
-  (import.meta as any).env?.VITE_API_URL || 
-  process.env.REACT_APP_API_URL || 
-  'https://reportes9j.hichat.com.ar/api';
-
-/**
- * Trae las conversaciones paginadas y filtradas.
- * (Opcional) fecha: YYYY-MM-DD para filtrar por día
- */
-export const getFilteredConversations = async (
-  page = 1,
-  limit = 10,
-  fecha?: string,
-) => {
-  try {
-    const params = new URLSearchParams();
-    params.append('page', String(page));
-    params.append('limit', String(limit));
-    if (fecha) params.append('fecha', fecha);
-
-    const response = await axios.get(`${API_URL}?${params.toString()}`);
-    return response.data;
-  } catch (error) {
-    console.error('Error fetching conversations:', error);
-    return { conversations: [], total: 0 };
+function apiBase(value?: string) {
+  if (!value?.trim()) throw new Error('Configuración incompleta');
+  const url = new URL(value.trim());
+  if (url.username || url.password || url.search || url.hash ||
+      (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) {
+    throw new Error('Configuración inválida');
   }
-};
+  return url.toString().replace(/\/+$/, '');
+}
 
-/**
- * Descarga el reporte:
- * - Si pasás fecha => baja 1 XLSX
- * - Si pasás desde+hasta => baja 1 ZIP con 1 XLSX por día
- */
-export const downloadConversationsReport = async (
-  fecha?: string,
-  desde?: string,
-  hasta?: string,
-) => {
+const options: RequestInit = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
+
+export type ReportSession = Awaited<ReturnType<typeof signIn>>;
+
+export async function signIn(email: string, password: string, onDenied: () => void) {
+  const auth = apiBase(process.env.REACT_APP_AUTH_API_URL);
+  const reports = apiBase(process.env.REACT_APP_API_URL) + '/conversations';
+  const appId = process.env.REACT_APP_APP_UUID_BACKOFFICE?.trim();
+  if (!appId) throw new Error('Configuración incompleta');
+
+  const response = await fetch(auth + '/auth/login', {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim().toLowerCase(), password, appId, rememberMe: false }),
+  });
+  if (response.status !== 200) throw new Error('Inicio de sesión rechazado');
+  const login = await response.json();
+  const token = login?.data?.data?.Token;
+  if (login?.statusCode !== 200 || typeof token !== 'string' || !token || /[\s,]/.test(token)) {
+    throw new Error('Sesión inválida');
+  }
+
+  return authorizedSession(reports, token, onDenied);
+}
+
+async function authorizedSession(reports: string, token: string, onDenied: () => void) {
+  // Only this closure holds the token. Closing the session cancels pending
+  // downloads and prevents even a retained callback from making new requests.
+  const controller = new AbortController();
+  const close = () => {
+    token = '';
+    controller.abort();
+  };
+  async function read(path: string) {
+    if (!token) throw new Error('Sesión cerrada');
+    const result = await fetch(reports + path, {
+      ...options,
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!token) throw new Error('Sesión cerrada');
+    if (result.status === 401 || result.status === 403) {
+      close();
+      onDenied();
+    }
+    if (result.status !== 200) throw new Error('No se pudo acceder al reporte');
+    return result;
+  }
+
   try {
-    const params = new URLSearchParams();
-    if (fecha) params.append('fecha', fecha);
-    if (desde) params.append('desde', desde);
-    if (hasta) params.append('hasta', hasta);
-
-    const reportUrl = `${API_URL}/report${params.toString() ? `?${params.toString()}` : ''}`;
-    console.log(`Downloading report from: ${reportUrl}`);
-
-    const response = await axios.get(reportUrl, {
-      responseType: 'blob',
-    });
-
-    const isRange = Boolean(desde && hasta);
-    const fileName = isRange
-      ? `reportes_s9j_${desde}_al_${hasta}.zip`
-      : fecha
-        ? `reporte_s9j_${fecha}.xlsx`
-        : 'reporte_s9j.xlsx';
-
-    const blob = new Blob([response.data], {
-      type: isRange
-        ? 'application/zip'
-        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', fileName);
-    document.body.appendChild(link);
-    link.click();
-
-    link.remove();
-    window.URL.revokeObjectURL(url);
+    const access = await (await read('/access')).json();
+    if (access?.authorized !== true) throw new Error('Acceso no autorizado');
   } catch (error) {
-    console.error('Error downloading report:', error);
+    close();
     throw error;
   }
-};
 
-/**
- * Llama al endpoint que analiza y envía oportunidades por fecha.
- */
-export const reportAndSendOpportunitiesByDate = async (fecha: string) => {
-  try {
-    const response = await axios.post(`${API_URL}/report-opportunities`, { fecha });
-    return response.data;
-  } catch (error: any) {
-    console.error('Error reporting and sending opportunities:', error);
-    if (error.response && error.response.data) return error.response.data;
-    return { success: false, error: 'Error inesperado en el frontend' };
-  }
-};
+  return {
+    close,
+    async conversations(page: number, limit: number, fecha: string) {
+      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      if (fecha) params.set('fecha', fecha);
+      const result = await (await read('?' + params)).json();
+      if (!token || !Array.isArray(result?.conversations) || !Number.isSafeInteger(result.total)) {
+        throw new Error('Respuesta de reportes inválida');
+      }
+      return result;
+    },
+    async download(date: string, end?: string) {
+      const range = Boolean(end);
+      const params = new URLSearchParams(end ? { desde: date, hasta: end } : { fecha: date });
+      const file = await (await read('/report?' + params)).blob();
+      if (!token) throw new Error('Sesión cerrada');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = range ? `reportes_s9j_${date}_al_${end}.zip` : `reporte_s9j_${date}.xlsx`;
+      try {
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      }
+    },
+  };
+}
