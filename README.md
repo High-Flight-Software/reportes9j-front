@@ -1,4 +1,18 @@
-# Getting Started with Create React App
+# Reportes S9J
+
+Configurá las siguientes variables públicas para cada ambiente antes de ejecutar `npm run build`. Usá `.env.local` si trabajás en local.
+
+- `REACT_APP_AUTH_API_URL` indica la URL base de Auth con su prefijo, sin `/auth/login`.
+- `REACT_APP_APP_UUID_BACKOFFICE` identifica la aplicación de BackOffice en Auth.
+- `REACT_APP_API_URL` indica la URL base de reportes9j-back con el prefijo del proxy si corresponde, sin `/conversations`.
+
+Los dos servicios deben permitir el origen del sitio. Usá HTTPS fuera de localhost. El proxy debe conservar la cabecera Authorization y evitar almacenar en caché las respuestas privadas. Todas las variables REACT_APP se publican en el navegador. No incluyas claves ni credenciales.
+
+El usuario inicia sesión con BackOffice. Antes de mostrar datos, el servidor de reportes valida el acceso a S9J. La página mantiene el token en memoria y consulta los informes cada minuto y al recuperar el foco. Al cerrar sesión, recargar la página o recibir un 401 o 403 se requiere iniciar sesión de nuevo.
+
+Ejecutá `npm ci`, `npm test -- --watchAll=false --runInBand` y `npm run build` para comprobar el proyecto. Las pruebas simulan las dos APIs.
+
+## Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 
